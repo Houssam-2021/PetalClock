@@ -32,7 +32,7 @@ supported Android version, can be moved, resized or switched off in the app, and
 
 ## Clock colours
 
-The top row of digits is white and the bottom row purple by default. Both can be set to a preset or any custom colour
+The top row of digits is white and the bottom row dark blue by default. Both can be set to a preset or any custom colour
 in the app. Outlines on the always-on screen stay light so they show on black.
 
 ## Artwork
