@@ -18,7 +18,6 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -77,20 +76,17 @@ class ClockWallpaperService : WallpaperService() {
         val dotAod = arrayOf(PointF(229f, 362f), PointF(230f, 414f))
         val dotHold = arrayOf(PointF(228f, 444f), PointF(230f, 529f))
 
-        val white = Color.rgb(255, 255, 255)
-        val lavender = Color.rgb(215, 221, 253)
+        // clock colours are chosen in the app (Settings); outlines on the always-on screen stay light
+        val lightOutline = Color.rgb(205, 210, 222)
         val dotColor = Color.rgb(189, 217, 255)
         val ringColor = Color.rgb(100, 116, 146)
         val dateColor = Color.rgb(155, 184, 224)
 
-        // Fingerprint lens: centre and size in reference units, measured from the user's lock-screen
-        // photo so the lens sits right under the system fingerprint icon. The height can be nudged in the app.
+        // Fingerprint bud: centre and petal length in reference units, measured from the user's lock-screen
+        // photo so the bud sits right under the system fingerprint icon. Height and size can be changed in the app.
         const val FP_X = 230f
         const val FP_Y = 908f
         const val FP_LENS_R = 46.7f
-        const val FP_RIM = 2.2f
-        const val FP_STRIP = 95f
-        const val FX_PREFS = "fingerprint_fx"
     }
 
     inner class ClockEngine : Engine() {
@@ -155,22 +151,18 @@ class ClockWallpaperService : WallpaperService() {
         }
         private val effectCache = mutableMapOf<Int, RenderEffect>()
 
-        // fingerprint lens + chromatic unlock wave (null below Android 13, with CHROMATIC_FX off, or if the shader fails)
-        private val fx: FingerprintFx? by lazy {
-            if (!BuildConfig.CHROMATIC_FX || Build.VERSION.SDK_INT < 33) null
-            else try { FingerprintFx() } catch (e: Throwable) { null }
-        }
+        // fingerprint bud of light and its unlock bloom (null with FINGERPRINT_FX off)
+        private val bloom: PetalBloomFx? = if (BuildConfig.FINGERPRINT_FX) PetalBloomFx() else null
         private val sceneNode = RenderNode("scene")
-        private val fxNode = RenderNode("fx")
         private var sceneCached = false   // sceneNode holds the current settled lock-screen frame
         private var fxOn = true
         private var fxSize = 1f
         private var fxOffsetY = 0
         private var lensA = 0f
-        private var lensScale = 1f
-        private var dropA = 0f
         private var waveT = -1f
         private var lastLensFrame = 0L
+        private var topColor = Settings.defaultTop
+        private var bottomColor = Settings.defaultBottom
 
         private val frameCallback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
@@ -178,8 +170,8 @@ class ClockWallpaperService : WallpaperService() {
                     draw()
                     if (animating() || lensLive()) choreographer.postFrameCallback(this)
                 } else if (lensLive()) {
-                    // fingerprint effect: keep the liquid lens moving on the lock screen, at ~30 fps to spare the battery
-                    if (frameTimeNanos - lastLensFrame >= 30_000_000L) {
+                    // fingerprint bud: keep it turning on the lock screen, at ~25 fps to spare the battery
+                    if (frameTimeNanos - lastLensFrame >= 38_000_000L) {
                         lastLensFrame = frameTimeNanos
                         draw(lensOnly = true)
                     }
@@ -261,7 +253,7 @@ class ClockWallpaperService : WallpaperService() {
                 )
             }
             if (isPreview) setTouchEventsEnabled(true)
-            loadFxPrefs()
+            loadPrefs()
             phase = if (lockLook()) Phase.AOD else Phase.HOME
         }
 
@@ -282,7 +274,8 @@ class ClockWallpaperService : WallpaperService() {
             k = max(width / RW, height / RH)
             ox = (width - RW * k) / 2f
             oy = (height - RH * k) / 2f
-            for (n in arrayOf(petalNode, digitNode, lowNode, coreNode, coreLowNode, dotNode, sceneNode, fxNode)) n.setPosition(0, 0, width, height)
+            for (n in arrayOf(petalNode, digitNode, lowNode, coreNode, coreLowNode, dotNode, sceneNode)) n.setPosition(0, 0, width, height)
+            bloom?.setSize(width, height)
             sceneCached = false
             draw()
         }
@@ -293,7 +286,7 @@ class ClockWallpaperService : WallpaperService() {
 
         override fun onVisibilityChanged(isVisible: Boolean) {
             visible = isVisible
-            if (isVisible) loadFxPrefs()   // the settings may have changed in the app meanwhile
+            if (isVisible) loadPrefs()   // the settings may have changed in the app meanwhile
             if (isVisible) { debugDigits = null; debugT = null } // test overrides never outlive a screen-on
             choreographer.removeFrameCallback(frameCallback)
             handler.removeCallbacks(minuteTick)
@@ -387,14 +380,16 @@ class ClockWallpaperService : WallpaperService() {
 
         private fun animating() = visible && (phase == Phase.WAKE || phase == Phase.SLEEP || phase == Phase.TO_HOME)
 
-        /** Fingerprint effect: the lens is showing on a settled lock screen and its liquid swirl needs frames. */
-        private fun lensLive() = fx != null && !fxBroken && visible && phase == Phase.LOCK && lensA > 0.003f && fxEnabled()
+        /** Fingerprint bud: it is showing on a settled lock screen and needs frames to turn. */
+        private fun lensLive() = bloom != null && !fxBroken && visible && phase == Phase.LOCK && lensA > 0.003f && fxOn
 
-        private fun fxEnabled() = fxOn
-
-        private fun loadFxPrefs() {
-            if (fx == null) return
-            val prefs = getSharedPreferences(FX_PREFS, Context.MODE_PRIVATE)
+        /** The app's settings: the fingerprint bud and the clock colours. */
+        private fun loadPrefs() {
+            val clock = getSharedPreferences(Settings.CLOCK_PREFS, Context.MODE_PRIVATE)
+            topColor = clock.getInt("top", Settings.defaultTop) or 0xFF000000.toInt()
+            bottomColor = clock.getInt("bottom", Settings.defaultBottom) or 0xFF000000.toInt()
+            if (bloom == null) return
+            val prefs = getSharedPreferences(Settings.FX_PREFS, Context.MODE_PRIVATE)
             fxOn = prefs.getBoolean("enabled", true)
             fxSize = prefs.getInt("size", 100) / 100f
             fxOffsetY = prefs.getInt("offsetY", 0)
@@ -514,40 +509,30 @@ class ClockWallpaperService : WallpaperService() {
             fxScene(t)
         }
 
-        /** Fingerprint effect: the lens follows the petals in and out, and the unlock wave runs at the start of TO_HOME. */
+        /** Fingerprint bud: it follows the petals in and out, and blooms at the start of TO_HOME. */
         private fun fxScene(t: Float) {
             lensA = when (phase) {
                 Phase.WAKE, Phase.LOCK, Phase.SLEEP -> petalA * (1f - zoom)
-                Phase.TO_HOME -> 1f - smooth((t - 0.15f) / 0.07f)
+                Phase.TO_HOME -> 1f - smooth((t - 0.40f) / 0.15f)
                 else -> 0f
-            }
-            // unlock: the lens swells into a water drop, then bursts outward while it fades
-            if (phase == Phase.TO_HOME) {
-                dropA = smooth(t / 0.14f)
-                lensScale = 1f + 0.6f * dropA + 0.35f * smooth((t - 0.15f) / 0.07f)
-            } else {
-                dropA = 0f
-                lensScale = 1f
             }
             waveT = if (phase == Phase.TO_HOME) t else -1f
         }
 
         // --- drawing -------------------------------------------------------------------------------------------
 
-        /** [lensOnly]: a lens-animation frame, where only the shader changes on a settled lock screen. */
+        /** [lensOnly]: a bud-animation frame, where only the bud changes on a settled lock screen. */
         private fun draw(lensOnly: Boolean = false) {
             if (w == 0) return
             val canvas = try { surfaceHolder.lockHardwareCanvas() } catch (e: Exception) { null } ?: return
             try {
                 updateScene()
-                val effect = fxEffect()
-                if (effect == null) {
+                if (!bloomShowing()) {
                     sceneCached = false
                     drawScene(canvas)
                 } else {
-                    // fingerprint effect: the same frame, drawn through the fingerprint lens / unlock wave shader.
-                    // A settled lock frame is kept in a GPU layer, so the lens animation does not re-render the
-                    // petals and the blurred clock 30 times a second: only the shader pass runs.
+                    // A settled lock frame is kept in a GPU layer, so turning the bud does not re-render the
+                    // petals and the blurred clock 25 times a second: only the bud is drawn again.
                     if (!(lensOnly && sceneCached && phase == Phase.LOCK)) {
                         val rc = sceneNode.beginRecording(w, h)
                         drawScene(rc)
@@ -555,11 +540,8 @@ class ClockWallpaperService : WallpaperService() {
                         sceneNode.setUseCompositingLayer(phase == Phase.LOCK, null)
                         sceneCached = phase == Phase.LOCK
                     }
-                    val fc = fxNode.beginRecording(w, h)
-                    fc.drawRenderNode(sceneNode)
-                    fxNode.endRecording()
-                    fxNode.setRenderEffect(effect)
-                    canvas.drawRenderNode(fxNode)
+                    canvas.drawRenderNode(sceneNode)
+                    drawBloom(canvas)
                 }
             } finally {
                 surfaceHolder.unlockCanvasAndPost(canvas)
@@ -576,39 +558,19 @@ class ClockWallpaperService : WallpaperService() {
 
         private var fxBroken = false
 
-        /** Never lets the effect break the wallpaper: any shader failure switches the effect off for good. */
-        private fun fxEffect(): RenderEffect? = if (fxBroken) null else try {
-            buildFxEffect()
-        } catch (e: Throwable) {
-            fxBroken = true
-            null
-        }
+        private fun bloomShowing() =
+            bloom != null && fxOn && !fxBroken && bloom.visible(lensA.coerceIn(0f, 1f), waveT)
 
-        private fun buildFxEffect(): RenderEffect? {
-            val fx = fx ?: return null
-            if (!fxOn) return null
-            val wave = fx.wave(waveT)
-            if (wave == null && lensA <= 0.003f) return null
-            val size = fxSize
-            val cy = FP_Y + fxOffsetY
-            return fx.effect(
-                w, h, ox + FP_X * k, oy + cy * k, FP_LENS_R * size * lensScale * k, FP_RIM * k,
-                lensA.coerceIn(0f, 1f), wave, FP_STRIP * size * k, (SystemClock.uptimeMillis() % 600_000L) / 1000f,
-                dropA,
-            )
-        }
-
-        /** A blur of the given standard deviation (reference px); RenderEffect takes a radius, sigma = 0.577 r + 0.5. */
-        private fun blur(sigmaRef: Float): RenderEffect? {
-            val sigma = sigmaRef * k
-            if (sigma < .8f) return null
-            // Quarter-pixel cache avoids allocating a new RenderEffect per frame.
-            // Hardware RenderEffect supports the phone's original SDK 31+ target.
-            val quarter = (sigma * 4f).toInt().coerceAtLeast(1)
-            if (effectCache.size > 380) effectCache.clear()
-            return effectCache.getOrPut(quarter) {
-                val radius = quarter / 4f
-                RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+        /** Never lets the bud break the wallpaper: any failure switches it off for good. */
+        private fun drawBloom(c: Canvas) {
+            val b = bloom ?: return
+            try {
+                b.draw(
+                    c, w, h, ox + FP_X * k, oy + (FP_Y + fxOffsetY) * k, FP_LENS_R * fxSize * k,
+                    lensA.coerceIn(0f, 1f), waveT, (SystemClock.uptimeMillis() % 600_000L) / 1000f, k,
+                ) { sigma -> blur(sigma) }
+            } catch (e: Throwable) {
+                fxBroken = true
             }
         }
 
@@ -684,6 +646,12 @@ class ClockWallpaperService : WallpaperService() {
             (a * 255).toInt(), (Color.red(base) * v).toInt(), (Color.green(base) * v).toInt(), (Color.blue(base) * v).toInt()
         )
 
+        /** Outlines are drawn on black (always-on screen), so a dark clock colour gets a light outline. */
+        private fun outlineColor(c: Int): Int {
+            val lum = (0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)) / 255f
+            return if (lum < 0.45f) lightOutline else c
+        }
+
         private fun recordRow(node: RenderNode, core: RenderNode, from: Int, to: Int, sigma: Float, c: Canvas) {
             val rc = node.beginRecording(w, h)
             val cc = core.beginRecording(w, h)
@@ -696,7 +664,8 @@ class ClockWallpaperService : WallpaperService() {
             for (i in from until to) {
                 val a = aod[i]
                 val b = hold[i]
-                val base = if (i >= 2) lavender else white
+                val base = if (i >= 2) bottomColor else topColor
+                val edge = outlineColor(base)
                 val x = lerp(a.x, b.x, pose)
                 val y = lerp(a.y, b.y, pose)
                 val rotation = lerp(a.rot, b.rot, pose)
@@ -738,11 +707,11 @@ class ClockWallpaperService : WallpaperService() {
                 }
                 if (outlineA > .003f) {
                     line.style = Paint.Style.STROKE
-                    line.color = tint(base, 1f, outlineA)
+                    line.color = tint(edge, 1f, outlineA)
                     line.strokeWidth = 2.5f / s
                     cc.drawPath(path, line)
                     // Secondary hairline contour seen around the AOD outlines.
-                    line.color = tint(base, .72f, outlineA * .42f)
+                    line.color = tint(edge, .72f, outlineA * .42f)
                     line.strokeWidth = 1.1f / s
                     cc.drawPath(path, line)
                 }
