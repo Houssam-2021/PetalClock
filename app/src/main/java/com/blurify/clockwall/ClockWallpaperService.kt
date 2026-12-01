@@ -574,6 +574,20 @@ class ClockWallpaperService : WallpaperService() {
             }
         }
 
+        /** A blur of the given standard deviation (reference px); RenderEffect takes a radius, sigma = 0.577 r + 0.5. */
+        private fun blur(sigmaRef: Float): RenderEffect? {
+            val sigma = sigmaRef * k
+            if (sigma < .8f) return null
+            // Quarter-pixel cache avoids allocating a new RenderEffect per frame.
+            // Hardware RenderEffect supports the phone's original SDK 31+ target.
+            val quarter = (sigma * 4f).toInt().coerceAtLeast(1)
+            if (effectCache.size > 380) effectCache.clear()
+            return effectCache.getOrPut(quarter) {
+                val radius = quarter / 4f
+                RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
+            }
+        }
+
         private fun drawPetals(c: Canvas) {
             val bmp = petalBmp ?: return
             if (petalA <= 0.003f) return

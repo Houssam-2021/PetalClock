@@ -1,5 +1,8 @@
-"""Original 'midnight bloom' petal artwork for Petal Clock: a spiral rosette of broad rounded petals,
-seen from above, with its heart near the lower right. Everything is computed here; no source images."""
+"""Original petal artwork for Petal Clock: a vivid spiral bloom of broad rounded petals seen from above,
+its heart low on the screen. Everything is computed here from shapes and gradients; no source images.
+
+    python3 art/generate_petals.py 3 petals.png    # seed 3 is the artwork in the app
+"""
 import numpy as np, sys
 from PIL import Image, ImageFilter
 
@@ -24,13 +27,13 @@ rng = np.random.default_rng(seed)
 cx, cy = CX * W, CY * H
 rr = np.hypot(xx - cx, yy - cy) / H
 img = np.zeros((H, W, 3), np.float32)
-bg0, bg1 = hexc('#0a1238'), hexc('#050a22')
+bg0, bg1 = hexc('#123099'), hexc('#071552')
 img[:] = bg0 * (1 - sm(0.0, 1.1, rr))[..., None] + bg1 * sm(0.0, 1.1, rr)[..., None]
 
 # palette, outer petals to inner: indigo -> cobalt -> periwinkle -> ice, with two teal accents
-pal = [('#101c5c', '#2f4fc4'), ('#142470', '#3c66e0'), ('#0e2a6a', '#2f8fc8'), ('#18298a', '#5a84f2'),
-       ('#1a2f96', '#6f96ff'), ('#0c3c6e', '#2bb0bf'), ('#1e36a6', '#7fa4ff'), ('#2240b4', '#97b6ff'),
-       ('#1a3aa8', '#5fa8f0'), ('#2648c4', '#acc6ff'), ('#2a50d0', '#c2d6ff'), ('#2d58da', '#d6e6ff')]
+pal = [('#1430b8', '#3d6bff'), ('#1838d0', '#4f86ff'), ('#0a50b8', '#19b6ff'), ('#2236d8', '#5f86ff'),
+       ('#1c48e8', '#5aa0ff'), ('#057a9c', '#10e0e0'), ('#2340f0', '#74a8ff'), ('#2a48f0', '#7fa6ff'),
+       ('#0b62d8', '#38c8ff'), ('#2a58ff', '#a6c8ff'), ('#3060ff', '#bcd8ff'), ('#2f6cff', '#cfe8ff')]
 
 GOLD = np.deg2rad(137.508)
 light = np.array([-0.55, -0.83], np.float32)  # light from the upper left
@@ -70,7 +73,7 @@ for i in range(N):
     shade = 1 + 0.20 * side * facing - 0.10 * side * side
     # soft crease along the middle and a darker heart
     shade *= 1 - 0.10 * np.exp(-(side / 0.18) ** 2) * sm(0.05, 0.5, uc)
-    shade *= 0.55 + 0.45 * sm(0.0, 0.35, uc)
+    shade *= 0.70 + 0.30 * sm(0.0, 0.35, uc)
     col = col * shade[..., None]
     # thin rim light on the edge
     rim = np.exp(-np.maximum(-sd, 0) / 5.0) * (0.10 + 0.12 * max(facing, 0)) * sm(0.2, 0.7, uc)
@@ -80,10 +83,13 @@ for i in range(N):
 
 # heart of the bloom: a soft cool glow
 g = np.exp(-(np.hypot(xx - cx, yy - cy) / 90.0) ** 2)
-img = img + g[..., None] * hexc('#6fd6ff') * 0.35
+img = img + g[..., None] * hexc('#6fd6ff') * 0.45
 # gentle vignette and grain so the gradients do not band
 vy = sm(0.0, 0.35, yy / H)
-img *= (0.82 + 0.18 * vy)[..., None]
+img *= (0.88 + 0.12 * vy)[..., None]
+# a little extra colour
+lum = (img * np.array([0.2126, 0.7152, 0.0722], np.float32)).sum(-1, keepdims=True)
+img = lum + (img - lum) * 1.25
 img += rng.normal(0, 0.6 / 255, img.shape).astype(np.float32)
 img = np.clip(img, 0, 1)
 Image.fromarray((img * 255 + 0.5).astype(np.uint8)).save(out)

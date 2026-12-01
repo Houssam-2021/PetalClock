@@ -106,7 +106,7 @@ class MainActivity : Activity() {
     private fun colorRow(root: LinearLayout, label: String, def: Int, current: () -> Int): ColorRow {
         val row = ColorRow()
         val presets = intArrayOf(
-            Color.rgb(255, 255, 255), Settings.defaultBottom, Color.rgb(189, 217, 255),
+            Color.rgb(255, 255, 255), Settings.defaultBottom, Color.rgb(10, 12, 18), Color.rgb(189, 217, 255),
             Color.rgb(120, 220, 230), Color.rgb(255, 196, 214), Color.rgb(255, 214, 140), Color.rgb(170, 240, 190),
         )
         val caption = TextView(this).apply {

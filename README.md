@@ -1,6 +1,6 @@
-﻿# PetalClock
+# PetalClock
 
-A blue petal live wallpaper for Android with a big, soft, floating clock. It wakes from thin outlines every time you turn on the screen, and the petals blur on the home screen. Inspired by the HyperOS clock animation.
+A blue petal live wallpaper for Android with a big, soft, floating clock. It wakes from thin outlines every time you turn on the screen, and the petals blur on the home screen. Inspired by animated lock screen clocks such as HyperOS's. Not affiliated with Xiaomi, OPPO or Google.
 
 **Download:** https://petalclock.houseli.site
 
@@ -22,11 +22,22 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 - Samsung's system Always On Display is not replaced; the wallpaper only draws while its surface is visible.
 - The website lives in `docs/` and is deployed as a Cloudflare Worker with static assets (`npx wrangler deploy`).
 
-## Fingerprint effect (Android 13+)
+## Fingerprint bloom
 
-A liquid glass lens sits under the fingerprint icon on the lock screen; on unlock it swells into a water drop and a
-chromatic wave ripples out. It is drawn as one AGSL shader over the finished frame (`FingerprintFx.kt`), can be moved,
-resized or switched off in the app, and `CHROMATIC_FX` in `app/build.gradle` turns it off entirely.
+A bud of light sits under the fingerprint icon on the lock screen: five thin glowing petal outlines that turn slowly.
+On unlock it blooms open across the screen and fades. It is drawn with plain canvas paths (`PetalBloomFx.kt`), works on
+every supported Android version, can be moved, resized or switched off in the app, and `FINGERPRINT_FX` in
+`app/build.gradle` turns it off entirely.
+
+## Clock colours
+
+The top row of digits is white and the bottom row grey by default. Both can be set to a preset or any custom colour
+in the app. Outlines on the always-on screen stay light so they show on black.
+
+## Artwork
+
+The petal wallpaper is original and generated in code by `art/generate_petals.py` (`python3 art/generate_petals.py 3
+petals.png`, then save as `app/src/main/res/drawable-nodpi/petals.webp` and `docs/assets/petals.webp`).
 
 ## Releasing
 

@@ -10,5 +10,5 @@ internal object Settings {
     const val FX_PREFS = "fingerprint_fx"
 
     val defaultTop = Color.rgb(255, 255, 255)
-    val defaultBottom = Color.rgb(10, 12, 18)
+    val defaultBottom = Color.rgb(158, 163, 172)
 }
