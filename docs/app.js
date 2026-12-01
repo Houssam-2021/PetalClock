@@ -45,7 +45,7 @@
     const slit = glyph.slit || '';
     const sw = glyph.slitWidth || 6;
     const mask = `<mask id="${id}" maskUnits="userSpaceOnUse" x="-20" y="-20" width="140" height="190"><rect x="-20" y="-20" width="140" height="190" fill="white"/>${slit ? `<path d="${slit}" stroke="black" stroke-width="${sw}" fill="none" stroke-linecap="round"/>` : ''}</mask>`;
-    const color = i < 2 ? '#fafcff' : '#9ea3ac';
+    const color = i < 2 ? '#fafcff' : '#b9a6ff';
     return `<svg viewBox="-10 -10 120 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" preserveAspectRatio="xMidYMid meet"><defs>${mask}</defs><g class="digit-glow" mask="url(#${id})"><path d="${glyph.outer}" fill="${color}"/></g><g class="digit-fill" mask="url(#${id})"><path d="${glyph.outer}" fill="${color}"/></g><g class="digit-outline" stroke-linecap="round" stroke-linejoin="round"><path d="${glyph.outer}"/><path d="${glyph.outer}" stroke-width=".6" opacity=".5"/>${slit ? `<path d="${slit}" stroke-width="1.9"/>` : ''}</g></svg>`;
   }
 

@@ -158,6 +158,7 @@ class ClockWallpaperService : WallpaperService() {
         private var fxOn = true
         private var fxSize = 1f
         private var fxOffsetY = 0
+        private var fxStyle = PetalBloomFx.STYLE_BLOOM
         private var lensA = 0f
         private var waveT = -1f
         private var lastLensFrame = 0L
@@ -393,6 +394,7 @@ class ClockWallpaperService : WallpaperService() {
             fxOn = prefs.getBoolean("enabled", true)
             fxSize = prefs.getInt("size", 100) / 100f
             fxOffsetY = prefs.getInt("offsetY", 0)
+            fxStyle = prefs.getInt("style", PetalBloomFx.STYLE_BLOOM)
         }
 
         private fun postFrame() {
@@ -567,7 +569,7 @@ class ClockWallpaperService : WallpaperService() {
             try {
                 b.draw(
                     c, w, h, ox + FP_X * k, oy + (FP_Y + fxOffsetY) * k, FP_LENS_R * fxSize * k,
-                    lensA.coerceIn(0f, 1f), waveT, (SystemClock.uptimeMillis() % 600_000L) / 1000f, k,
+                    lensA.coerceIn(0f, 1f), waveT, (SystemClock.uptimeMillis() % 600_000L) / 1000f, k, fxStyle,
                 ) { sigma -> blur(sigma) }
             } catch (e: Throwable) {
                 fxBroken = true

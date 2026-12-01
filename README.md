@@ -22,16 +22,17 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 - Samsung's system Always On Display is not replaced; the wallpaper only draws while its surface is visible.
 - The website lives in `docs/` and is deployed as a Cloudflare Worker with static assets (`npx wrangler deploy`).
 
-## Fingerprint bloom
+## Fingerprint effect
 
-A bud of light sits under the fingerprint icon on the lock screen: five thin glowing petal outlines that turn slowly.
-On unlock it blooms open across the screen and fades. It is drawn with plain canvas paths (`PetalBloomFx.kt`), works on
-every supported Android version, can be moved, resized or switched off in the app, and `FINGERPRINT_FX` in
+A glow sits under the fingerprint icon on the lock screen and opens out across the screen on unlock. Four looks:
+Bloom (five glowing petal outlines, the default), Standard (a plain white ring that suits any colours), Orbit (dots
+chasing each other) and Rays (twinkling rays). It is drawn with plain canvas paths (`PetalBloomFx.kt`), works on every
+supported Android version, can be moved, resized or switched off in the app, and `FINGERPRINT_FX` in
 `app/build.gradle` turns it off entirely.
 
 ## Clock colours
 
-The top row of digits is white and the bottom row grey by default. Both can be set to a preset or any custom colour
+The top row of digits is white and the bottom row purple by default. Both can be set to a preset or any custom colour
 in the app. Outlines on the always-on screen stay light so they show on black.
 
 ## Artwork

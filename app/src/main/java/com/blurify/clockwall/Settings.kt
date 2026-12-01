@@ -6,9 +6,9 @@ import android.graphics.Color
 internal object Settings {
     /** Clock colours: ints "top" and "bottom" (opaque RGB). */
     const val CLOCK_PREFS = "clock_style"
-    /** Fingerprint bloom: "enabled", "offsetY" (reference px, + is down) and "size" (percent). */
+    /** Fingerprint effect: "enabled", "style" (PetalBloomFx.STYLE_*), "offsetY" (reference px, + is down), "size" (percent). */
     const val FX_PREFS = "fingerprint_fx"
 
     val defaultTop = Color.rgb(255, 255, 255)
-    val defaultBottom = Color.rgb(158, 163, 172)
+    val defaultBottom = Color.rgb(185, 166, 255)
 }

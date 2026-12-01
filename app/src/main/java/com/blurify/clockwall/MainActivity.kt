@@ -18,12 +18,14 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 
-/** Launcher screen: set the wallpaper, pick the clock colours and adjust the fingerprint bud. */
+/** Launcher screen: set the wallpaper, pick the clock colours and adjust the fingerprint effect. */
 class MainActivity : Activity() {
     private val dp get() = resources.displayMetrics.density
     private val dim = Color.argb(170, 255, 255, 255)
@@ -106,7 +108,7 @@ class MainActivity : Activity() {
     private fun colorRow(root: LinearLayout, label: String, def: Int, current: () -> Int): ColorRow {
         val row = ColorRow()
         val presets = intArrayOf(
-            Color.rgb(255, 255, 255), Settings.defaultBottom, Color.rgb(10, 12, 18), Color.rgb(189, 217, 255),
+            Color.rgb(255, 255, 255), Settings.defaultBottom, Color.rgb(158, 163, 172), Color.rgb(10, 12, 18), Color.rgb(189, 217, 255),
             Color.rgb(120, 220, 230), Color.rgb(255, 196, 214), Color.rgb(255, 214, 140), Color.rgb(170, 240, 190),
         )
         val caption = TextView(this).apply {
@@ -248,17 +250,38 @@ class MainActivity : Activity() {
 
     // --- fingerprint bud --------------------------------------------------------------------------------------
 
-    /** Switch the fingerprint bud off, or line it up with the phone's fingerprint icon. */
+    /** Pick the fingerprint look, switch it off, or line it up with the phone's fingerprint icon. */
     private fun addFingerprintControls(root: LinearLayout, pad: Int) {
         val prefs = getSharedPreferences(Settings.FX_PREFS, MODE_PRIVATE)
-        heading(root, pad, "Fingerprint bloom",
-            "A bud of light under the fingerprint icon that blooms when you unlock. " +
-                "Move or resize it to sit right under your phone's fingerprint icon.")
+        heading(root, pad, "Fingerprint effect",
+            "A glow around the fingerprint icon that opens out when you unlock. Pick a look, then move or resize it " +
+                "to sit right under your phone's fingerprint icon. Standard is a plain white ring that suits any colours.")
         root.addView(Switch(this).apply {
-            text = "Fingerprint bloom"
+            text = "Fingerprint effect"
             setTextColor(Color.WHITE)
             isChecked = prefs.getBoolean("enabled", true)
             setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("enabled", on).apply() }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(TextView(this).apply {
+            text = "Look"
+            textSize = 13f
+            setTextColor(dim)
+            setPadding(0, pad / 2, 0, 0)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val looks = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        val current = prefs.getInt("style", PetalBloomFx.STYLE_BLOOM)
+        for ((i, name) in PetalBloomFx.STYLE_NAMES.withIndex()) {
+            looks.addView(RadioButton(this).apply {
+                id = View.generateViewId()
+                text = name
+                setTextColor(Color.WHITE)
+                isChecked = i == current
+                setOnCheckedChangeListener { _, on -> if (on) prefs.edit().putInt("style", i).apply() }
+            })
+        }
+        root.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(looks)
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         fun slider(label: String, key: String, def: Int, lo: Int, hi: Int, unit: (Int) -> String) {
             val caption = TextView(this).apply {
@@ -282,7 +305,7 @@ class MainActivity : Activity() {
                 })
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        slider("Bud height", "offsetY", 0, -80, 80) { if (it == 0) "default" else if (it < 0) "${-it} up" else "$it down" }
-        slider("Bud size", "size", 100, 60, 150) { "$it%" }
+        slider("Height", "offsetY", 0, -80, 80) { if (it == 0) "default" else if (it < 0) "${-it} up" else "$it down" }
+        slider("Size", "size", 100, 60, 150) { "$it%" }
     }
 }
