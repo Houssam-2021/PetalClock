@@ -35,9 +35,16 @@ supported Android version, can be moved, resized or switched off in the app, and
 The top row of digits is white and the bottom row dark blue by default. Both can be set to a preset or any custom colour
 in the app. Outlines on the always-on screen stay light so they show on black.
 
+## Lock screen clip
+
+The lock screen plays a short petal clip as a seamless loop: 94 WebP frames at 24 fps in
+`app/src/main/assets/lock/` (720x1280), decoded ahead on a background thread by `PetalVideo.kt`. On unlock the petals
+slide off to the left, and the home screen shows only the clip's blue background. The website demo plays the same clip
+(`docs/assets/petals-loop.mp4`).
+
 ## Artwork
 
-The petal wallpaper is original and generated in code by `art/generate_petals.py` (`python3 art/generate_petals.py 3
+The still petal artwork (the fallback if the clip cannot play) is generated in code by `art/generate_petals.py` (`python3 art/generate_petals.py 3
 petals.png`, then save as `app/src/main/res/drawable-nodpi/petals.webp` and `docs/assets/petals.webp`).
 
 ## Releasing
