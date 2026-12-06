@@ -1,6 +1,7 @@
 name: Build
 
-# Compiles the app on every branch push (debug build, no signing needed).
+# Compiles the app on every branch push (debug build, no signing needed) and keeps the test APK for 14 days.
+# The test APK installs next to the released app as "Petal Clock (test)".
 on:
   push:
     branches-ignore: [main]
@@ -17,3 +18,8 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: petalclock-test
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14

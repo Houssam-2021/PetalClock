@@ -1,0 +1,4 @@
+<resources>
+    <!-- test builds install next to the released app under their own name -->
+    <string name="app_name">Petal Clock (test)</string>
+</resources>
