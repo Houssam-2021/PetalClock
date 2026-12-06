@@ -37,8 +37,8 @@ import kotlin.math.max
 /**
  * An original petal wallpaper clock inspired by the user-provided HyperOS reference recording.
  *
- * Lock screen: the clock wakes up from thin outlines on black, fills with white, the petals fade in and the digits
- * settle into a soft glow. Home screen: the same petals, heavily blurred, with a blur transition in between.
+ * Lock screen: the clock wakes up from thin outlines on black, fills with colour, the looping petal clip fades in and
+ * the digits settle into a soft glow. Unlock: the petals sweep off to the left. Home screen: only the blue background.
  *
  * All layout numbers are in the units of the reference recording's phone screen (460 x 1024), scaled to cover the
  * real screen.
@@ -64,7 +64,6 @@ class ClockWallpaperService : WallpaperService() {
         const val WAKE_MORPH_END = 0.91f
         const val SLEEP_END = 0.96f
         const val TO_HOME_END = 0.65f
-        const val SIGMA_HOME = 34f
         const val SIGMA_CLOCK = 15.5f     // strongly diffused top row as in the video
         const val GLYPH_SCALE = 1.33f
         const val GLYPH_SCALE_LOW = 1.50f
@@ -94,7 +93,17 @@ class ClockWallpaperService : WallpaperService() {
         private val choreographer = Choreographer.getInstance()
         private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
         private val glyphs = BubbleGlyphs()
-        private var petalBmp: Bitmap? = null
+        private var petalBmp: Bitmap? = null   // fallback still image if the clip cannot play
+        private val video = PetalVideo(assets, "lock")
+        private var videoStart = 0L
+        private var slide = 0f                  // unlock: 0 = petals in place, 1 = gone off to the left
+        private val homeTop = Color.rgb(3, 12, 38)
+        private val homeMid = Color.rgb(9, 28, 72)
+        private val homeBottom = Color.rgb(3, 10, 32)
+        private var homeShader: Shader? = null
+        private val homePaint = Paint()
+        private val videoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val videoDst = android.graphics.RectF()
 
         private var visible = false
         private var w = 0
@@ -169,14 +178,15 @@ class ClockWallpaperService : WallpaperService() {
             override fun doFrame(frameTimeNanos: Long) {
                 if (animating()) {
                     draw()
-                    if (animating() || lensLive()) choreographer.postFrameCallback(this)
-                } else if (lensLive()) {
-                    // fingerprint bud: keep it turning on the lock screen, at ~25 fps to spare the battery
+                    if (animating() || lockLive()) choreographer.postFrameCallback(this)
+                } else if (lockLive()) {
+                    // settled lock screen: the petal clip plays at 24 fps (or, without it, the fingerprint
+                    // bud turns at ~25 fps). Capped below the display rate to spare the battery.
                     if (frameTimeNanos - lastLensFrame >= 38_000_000L) {
                         lastLensFrame = frameTimeNanos
-                        draw(lensOnly = true)
+                        draw(lensOnly = !videoLive())
                     }
-                    if (lensLive()) choreographer.postFrameCallback(this)
+                    if (lockLive()) choreographer.postFrameCallback(this)
                 } else {
                     draw()
                 }
@@ -240,6 +250,7 @@ class ClockWallpaperService : WallpaperService() {
             petalBmp = BitmapFactory.decodeResource(resources, R.drawable.petals, BitmapFactory.Options().apply {
                 inScaled = false
             })
+            video.prime()
             registerReceiver(screenReceiver, IntentFilter().apply {
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -265,6 +276,7 @@ class ClockWallpaperService : WallpaperService() {
             if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) unregisterReceiver(debugReceiver)
             petalBmp?.recycle()
             petalBmp = null
+            video.release()
             super.onDestroy()
         }
 
@@ -277,6 +289,11 @@ class ClockWallpaperService : WallpaperService() {
             oy = (height - RH * k) / 2f
             for (n in arrayOf(petalNode, digitNode, lowNode, coreNode, coreLowNode, dotNode, sceneNode)) n.setPosition(0, 0, width, height)
             bloom?.setSize(width, height)
+            homeShader = android.graphics.LinearGradient(
+                0f, 0f, 0f, height.toFloat(), intArrayOf(homeTop, homeMid, homeBottom), floatArrayOf(0f, 0.62f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            homePaint.shader = homeShader
             sceneCached = false
             draw()
         }
@@ -295,12 +312,14 @@ class ClockWallpaperService : WallpaperService() {
                 // The system controls AOD once the surface is invisible.
                 // Never keep rendering behind the system AOD.
                 phase = Phase.AOD
+                video.stop()
                 return
             }
             if (isPreview) {
                 // the picker hides and shows the preview while it animates: only (re)start when it was idle
                 if (phase == Phase.AOD || lastWake == 0L) startWake() else if (animating()) postFrame() else draw()
             } else if (lockLook()) {
+                video.start()
                 if (SystemClock.uptimeMillis() - lastWake > 700L || phase == Phase.AOD) startWake() else postFrame()
             } else if (phase == Phase.WAKE || phase == Phase.LOCK) {
                 startToHome()
@@ -323,7 +342,7 @@ class ClockWallpaperService : WallpaperService() {
             super.onZoomChanged(z)
             zoom = z
             if (visible && (phase == Phase.HOME || phase == Phase.LOCK)) draw()
-            if (lensLive()) postFrame()
+            if (lockLive()) postFrame()
         }
 
         override fun onTouchEvent(event: MotionEvent) {
@@ -358,6 +377,8 @@ class ClockWallpaperService : WallpaperService() {
             phase = Phase.WAKE
             phaseStart = SystemClock.uptimeMillis()
             lastWake = phaseStart
+            videoStart = phaseStart
+            video.start()
             postFrame()
             scheduleMinuteTick()
         }
@@ -365,6 +386,7 @@ class ClockWallpaperService : WallpaperService() {
         private fun startToHome() {
             phase = Phase.TO_HOME
             phaseStart = SystemClock.uptimeMillis()
+            video.start()
             postFrame()
         }
 
@@ -383,6 +405,12 @@ class ClockWallpaperService : WallpaperService() {
 
         /** Fingerprint bud: it is showing on a settled lock screen and needs frames to turn. */
         private fun lensLive() = bloom != null && !fxBroken && visible && phase == Phase.LOCK && lensA > 0.003f && fxOn
+
+        /** The petal clip is playing behind a settled lock screen. */
+        private fun videoLive() = visible && phase == Phase.LOCK && petalA > 0.003f && video.count > 0 && !video.broken
+
+        /** The settled lock screen needs frames: for the petal clip or the fingerprint bud. */
+        private fun lockLive() = videoLive() || lensLive()
 
         /** The app's settings: the fingerprint bud and the clock colours. */
         private fun loadPrefs() {
@@ -422,21 +450,21 @@ class ClockWallpaperService : WallpaperService() {
         }
 
         private fun aodScene() {
-            petalA = 0f; petalSigma = 0f; dim = 0f
+            petalA = 0f; petalSigma = 0f; dim = 0f; slide = 0f
             pose = 0f; outlineA = 1f; fillA = 0f; fillV = 0.5f
             digitA = 1f; digitSigma = 0f; dateA = 0f
             fineA = 1f; trailStrength = 0f
         }
 
         private fun lockScene() {
-            petalA = 1f; petalSigma = zoom * 20f; dim = zoom * 0.25f
+            petalA = 1f; petalSigma = zoom * 20f; dim = zoom * 0.25f; slide = 0f
             pose = 1f; outlineA = 0f; fillA = 1f; fillV = 1f
             digitA = 1f; digitSigma = SIGMA_CLOCK; dateA = 0.9f
             fineA = 0.58f; trailStrength = 0.26f
         }
 
         private fun homeScene() {
-            petalA = 1f; petalSigma = SIGMA_HOME * (1f + 0.5f * zoom); dim = zoom * 0.25f
+            petalA = 0f; petalSigma = 0f; dim = zoom * 0.25f; slide = 1f
             pose = 1f; outlineA = 0f; fillA = 1f; fillV = 1f
             digitA = 0f; digitSigma = SIGMA_CLOCK; dateA = 0f
             fineA = 0f; trailStrength = 0f
@@ -448,7 +476,7 @@ class ClockWallpaperService : WallpaperService() {
             val t = elapsed()
             if (phase == Phase.WAKE && t > wakeDelay + WAKE_MORPH_END) phase = Phase.LOCK
             if (phase == Phase.SLEEP && t > SLEEP_END) phase = Phase.AOD
-            if (phase == Phase.TO_HOME && t > TO_HOME_END) phase = Phase.HOME
+            if (phase == Phase.TO_HOME && t > TO_HOME_END) { phase = Phase.HOME; video.stop() }
             when (phase) {
                 Phase.AOD -> aodScene()
                 Phase.LOCK -> lockScene()
@@ -501,7 +529,10 @@ class ClockWallpaperService : WallpaperService() {
                 }
                 Phase.TO_HOME -> {
                     homeScene()
-                    petalSigma = SIGMA_HOME * smooth(t / 0.6f) * (1f + 0.5f * zoom)
+                    // the petals sweep off to the left and fade, leaving only the blue background
+                    slide = smooth(t / 0.58f)
+                    petalA = 1f - smooth((t - 0.12f) / 0.46f)
+                    petalSigma = 6f * smooth(t / 0.4f)
                     digitA = 1f - smooth(t / 0.35f)
                     digitSigma = SIGMA_CLOCK + 22f * smooth(t / 0.4f)
                     dateA = 0.9f * (1f - smooth(t / 0.25f))
@@ -539,8 +570,9 @@ class ClockWallpaperService : WallpaperService() {
                         val rc = sceneNode.beginRecording(w, h)
                         drawScene(rc)
                         sceneNode.endRecording()
-                        sceneNode.setUseCompositingLayer(phase == Phase.LOCK, null)
-                        sceneCached = phase == Phase.LOCK
+                        val cache = phase == Phase.LOCK && !videoLive()
+                        sceneNode.setUseCompositingLayer(cache, null)
+                        sceneCached = cache
                     }
                     canvas.drawRenderNode(sceneNode)
                     drawBloom(canvas)
@@ -552,6 +584,7 @@ class ClockWallpaperService : WallpaperService() {
 
         private fun drawScene(canvas: Canvas) {
             canvas.drawColor(Color.BLACK)
+            drawHomeBackground(canvas)
             drawPetals(canvas)
             drawDate(canvas)
             drawAodDate(canvas)
@@ -590,13 +623,37 @@ class ClockWallpaperService : WallpaperService() {
             }
         }
 
+        /** The plain blue the petals leave behind on the home screen (the clip's own background colours). */
+        private fun drawHomeBackground(c: Canvas) {
+            val a = when (phase) {
+                Phase.HOME -> 1f
+                Phase.TO_HOME -> 1f
+                else -> 0f
+            }
+            if (a <= 0.003f || homeShader == null) return
+            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), homePaint)
+            if (dim > 0.003f && phase == Phase.HOME) c.drawColor(Color.argb((dim * 255).toInt(), 0, 0, 0))
+        }
+
         private fun drawPetals(c: Canvas) {
-            val bmp = petalBmp ?: return
             if (petalA <= 0.003f) return
+            val frame = video.frame((SystemClock.uptimeMillis() - videoStart) / 1000f)
             val rc = petalNode.beginRecording(w, h)
-            rc.translate(ox, oy)
-            rc.scale(k / 2f, k / 2f) // the artwork is twice the reference size
-            rc.drawBitmap(bmp, 0f, 0f, bmpPaint)
+            if (frame != null) {
+                // the clip fills the screen (cropped, never stretched) and slides left on unlock
+                val sc = max(w / frame.width.toFloat(), h / frame.height.toFloat())
+                val dw = frame.width * sc
+                val dh = frame.height * sc
+                val x = (w - dw) / 2f - slide * w * 1.05f
+                videoDst.set(x, (h - dh) / 2f, x + dw, (h + dh) / 2f)
+                rc.drawBitmap(frame, null, videoDst, videoPaint)
+            } else {
+                val bmp = petalBmp
+                if (bmp == null) { petalNode.endRecording(); return }
+                rc.translate(ox - slide * w * 1.05f, oy)
+                rc.scale(k / 2f, k / 2f) // the artwork is twice the reference size
+                rc.drawBitmap(bmp, 0f, 0f, bmpPaint)
+            }
             petalNode.endRecording()
             petalNode.setAlpha(petalA)
             petalNode.setRenderEffect(blur(petalSigma))

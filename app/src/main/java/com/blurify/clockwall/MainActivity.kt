@@ -46,7 +46,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         })
         root.addView(TextView(this).apply {
-            text = "A petal live wallpaper with a big soft clock. It wakes up from outlines every time you turn on the screen, and the petals blur when you reach the home screen."
+            text = "A petal live wallpaper with a big soft clock. It wakes up from outlines every time you turn on the screen, the petals sway on the lock screen, and they sweep away to a calm blue home screen when you unlock."
             textSize = 15f
             setTextColor(Color.argb(190, 255, 255, 255))
             gravity = Gravity.CENTER
