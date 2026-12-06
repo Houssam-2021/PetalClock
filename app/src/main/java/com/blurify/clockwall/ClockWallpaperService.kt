@@ -63,7 +63,9 @@ class ClockWallpaperService : WallpaperService() {
         const val REAL_AOD_HOLD = 0.13f
         const val WAKE_MORPH_END = 0.91f
         const val SLEEP_END = 0.96f
-        const val TO_HOME_END = 0.65f
+        // unlock: the petal sweep clip (56 frames at 24 fps) plays 1.5x as fast, then holds the clean blue plate
+        const val EXIT_SPEED = 1.5f
+        const val TO_HOME_END = 1.6f
         const val SIGMA_CLOCK = 15.5f     // strongly diffused top row as in the video
         const val GLYPH_SCALE = 1.33f
         const val GLYPH_SCALE_LOW = 1.50f
@@ -95,12 +97,16 @@ class ClockWallpaperService : WallpaperService() {
         private val glyphs = BubbleGlyphs()
         private var petalBmp: Bitmap? = null   // fallback still image if the clip cannot play
         private val video = PetalVideo(assets, "lock")
+        private val exit = PetalVideo(assets, "home")   // the unlock sweep, played once
+        private var homeBmp: Bitmap? = null             // the blue the petals leave behind
         private var videoStart = 0L
         private var slide = 0f                  // unlock: 0 = petals in place, 1 = gone off to the left
         private val homeTop = Color.rgb(3, 12, 38)
         private val homeMid = Color.rgb(9, 28, 72)
         private val homeBottom = Color.rgb(3, 10, 32)
         private var homeShader: Shader? = null
+        private var exitT = 0f
+        private val fadePaint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val homePaint = Paint()
         private val videoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
         private val videoDst = android.graphics.RectF()
@@ -251,6 +257,10 @@ class ClockWallpaperService : WallpaperService() {
                 inScaled = false
             })
             video.prime()
+            exit.prime()
+            homeBmp = BitmapFactory.decodeResource(resources, R.drawable.home_bg, BitmapFactory.Options().apply {
+                inScaled = false
+            })
             registerReceiver(screenReceiver, IntentFilter().apply {
                 addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -277,6 +287,9 @@ class ClockWallpaperService : WallpaperService() {
             petalBmp?.recycle()
             petalBmp = null
             video.release()
+            exit.release()
+            homeBmp?.recycle()
+            homeBmp = null
             super.onDestroy()
         }
 
@@ -313,6 +326,7 @@ class ClockWallpaperService : WallpaperService() {
                 // Never keep rendering behind the system AOD.
                 phase = Phase.AOD
                 video.stop()
+                exit.stop()
                 return
             }
             if (isPreview) {
@@ -387,6 +401,7 @@ class ClockWallpaperService : WallpaperService() {
             phase = Phase.TO_HOME
             phaseStart = SystemClock.uptimeMillis()
             video.start()
+            exit.start()
             postFrame()
         }
 
@@ -476,7 +491,11 @@ class ClockWallpaperService : WallpaperService() {
             val t = elapsed()
             if (phase == Phase.WAKE && t > wakeDelay + WAKE_MORPH_END) phase = Phase.LOCK
             if (phase == Phase.SLEEP && t > SLEEP_END) phase = Phase.AOD
-            if (phase == Phase.TO_HOME && t > TO_HOME_END) { phase = Phase.HOME; video.stop() }
+            if (phase == Phase.TO_HOME && t > (if (exit.count > 0) TO_HOME_END else 0.65f)) {
+                phase = Phase.HOME
+                video.stop()
+                exit.stop()
+            }
             when (phase) {
                 Phase.AOD -> aodScene()
                 Phase.LOCK -> lockScene()
@@ -529,10 +548,18 @@ class ClockWallpaperService : WallpaperService() {
                 }
                 Phase.TO_HOME -> {
                     homeScene()
-                    // the petals sweep off to the left and fade, leaving only the blue background
-                    slide = smooth(t / 0.58f)
-                    petalA = 1f - smooth((t - 0.12f) / 0.46f)
-                    petalSigma = 6f * smooth(t / 0.4f)
+                    // the petals sweep off to the left (the unlock clip), leaving only the blue background
+                    exitT = t
+                    if (exit.count > 0) {
+                        slide = 0f
+                        petalA = 1f
+                        petalSigma = 0f
+                    } else {
+                        // no clip: slide the lock loop away instead
+                        slide = smooth(t / 0.58f)
+                        petalA = 1f - smooth((t - 0.12f) / 0.46f)
+                        petalSigma = 6f * smooth(t / 0.4f)
+                    }
                     digitA = 1f - smooth(t / 0.35f)
                     digitSigma = SIGMA_CLOCK + 22f * smooth(t / 0.4f)
                     dateA = 0.9f * (1f - smooth(t / 0.25f))
@@ -630,22 +657,54 @@ class ClockWallpaperService : WallpaperService() {
                 Phase.TO_HOME -> 1f
                 else -> 0f
             }
-            if (a <= 0.003f || homeShader == null) return
-            c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), homePaint)
+            if (a <= 0.003f) return
+            val plate = homeBmp
+            if (plate != null) {
+                cover(plate, 0f)
+                c.drawBitmap(plate, null, videoDst, videoPaint)
+            } else if (homeShader != null) {
+                c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), homePaint)
+            }
             if (dim > 0.003f && phase == Phase.HOME) c.drawColor(Color.argb((dim * 255).toInt(), 0, 0, 0))
+        }
+
+        /** Sets [videoDst] so [b] covers the screen (cropped, never stretched), moved [left] px to the left. */
+        private fun cover(b: Bitmap, left: Float) {
+            val sc = max(w / b.width.toFloat(), h / b.height.toFloat())
+            val dw = b.width * sc
+            val dh = b.height * sc
+            val x = (w - dw) / 2f - left
+            videoDst.set(x, (h - dh) / 2f, x + dw, (h + dh) / 2f)
         }
 
         private fun drawPetals(c: Canvas) {
             if (petalA <= 0.003f) return
-            val frame = video.frame((SystemClock.uptimeMillis() - videoStart) / 1000f)
+            val sweeping = phase == Phase.TO_HOME && exit.count > 0
+            // during the sweep the lock loop is only needed for the first 0.2 s blend
+            val frame = if (sweeping && exitT > 0.2f) null else video.frame((SystemClock.uptimeMillis() - videoStart) / 1000f)
+            val sweep = if (phase == Phase.TO_HOME && exit.count > 0) exit.frameAt((exitT * 24f * EXIT_SPEED).toInt()) else null
             val rc = petalNode.beginRecording(w, h)
-            if (frame != null) {
-                // the clip fills the screen (cropped, never stretched) and slides left on unlock
-                val sc = max(w / frame.width.toFloat(), h / frame.height.toFloat())
-                val dw = frame.width * sc
-                val dh = frame.height * sc
-                val x = (w - dw) / 2f - slide * w * 1.05f
-                videoDst.set(x, (h - dh) / 2f, x + dw, (h + dh) / 2f)
+            if (sweep != null) {
+                // unlock: the sweep clip, blended in from the current lock frame, then into the clean blue plate
+                cover(sweep, 0f)
+                rc.drawBitmap(sweep, null, videoDst, videoPaint)
+                val fromLock = 1f - smooth(exitT / 0.2f)
+                if (frame != null && fromLock > 0.003f) {
+                    fadePaint.alpha = (fromLock * 255f).toInt()
+                    cover(frame, 0f)
+                    rc.drawBitmap(frame, null, videoDst, fadePaint)
+                }
+                val end = exit.count / (24f * EXIT_SPEED)
+                val toPlate = smooth((exitT - (end - 0.45f)) / 0.45f)
+                val plate = homeBmp
+                if (plate != null && toPlate > 0.003f) {
+                    fadePaint.alpha = (toPlate * 255f).toInt()
+                    cover(plate, 0f)
+                    rc.drawBitmap(plate, null, videoDst, fadePaint)
+                }
+            } else if (frame != null) {
+                // the clip fills the screen (cropped, never stretched); without the sweep clip it slides left on unlock
+                cover(frame, slide * w * 1.05f)
                 rc.drawBitmap(frame, null, videoDst, videoPaint)
             } else {
                 val bmp = petalBmp

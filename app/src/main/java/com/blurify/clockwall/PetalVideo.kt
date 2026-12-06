@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.HandlerThread
 
 /**
- * The lock-screen petals: a short clip stored as numbered WebP frames in assets/[dir], played as a seamless loop.
+ * A short petal clip stored as numbered WebP frames in assets/[dir]: the lock-screen loop, or the unlock sweep.
  *
  * Frames are decoded one step ahead on a background thread into three reused bitmaps, so the UI thread only ever
  * draws a finished frame and nothing is allocated while it plays. [frame] never blocks: it returns the newest
@@ -60,8 +60,14 @@ internal class PetalVideo(private val assets: AssetManager, private val dir: Str
 
     /** The frame for [seconds] of playback (looping); also asks for it if it is not decoded yet. */
     fun frame(seconds: Float): Bitmap? {
+        if (count == 0) return null
+        return frameAt(((seconds * fps).toLong() % count).toInt().let { if (it < 0) it + count else it })
+    }
+
+    /** Frame [index] (clamped, for clips that play once); the newest decoded frame until it is ready. */
+    fun frameAt(index: Int): Bitmap? {
         if (count == 0 || broken) return null
-        val want = ((seconds * fps).toLong() % count).toInt().let { if (it < 0) it + count else it }
+        val want = index.coerceIn(0, count - 1)
         if (want != readyIndex && pending < 0) request(want)
         shown = ready
         return shown
